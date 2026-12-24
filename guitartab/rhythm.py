@@ -24,9 +24,11 @@ def track_beats(wav: Path) -> np.ndarray:
     return np.asarray(beats, dtype=float)
 
 
-def fixed_beats(bpm: float, first: float, last: float) -> np.ndarray:
-    """An even pulse starting at the first note."""
+def fixed_beats(bpm: float, first: float, last: float, downbeat: float | None = None) -> np.ndarray:
+    """An even pulse from the first note, or in phase with downbeat if given."""
     step = 60.0 / bpm
+    if downbeat is not None:
+        first = downbeat + step * np.floor((first - downbeat) / step)
     return first + step * np.arange(int(np.ceil((last - first) / step)) + 2)
 
 
@@ -34,14 +36,29 @@ def tempo_of(beats: np.ndarray) -> float:
     return 60.0 / float(np.median(np.diff(beats)))
 
 
-def quantize(notes: list[NoteEvent], beats: np.ndarray, steps: int = 4) -> list[Slot]:
-    """Snap note starts to the nearest 1/steps of a beat. Bar 1 opens on the first note's beat."""
+def quantize(
+    notes: list[NoteEvent],
+    beats: np.ndarray,
+    steps: int = 4,
+    beats_per_bar: int = 4,
+    downbeat: float | None = None,
+) -> list[Slot]:
+    """Snap note starts to the nearest 1/steps of a beat.
+
+    Bar 1 opens on the first note's beat, unless downbeat gives the time of some bar's
+    first beat; then bar lines follow it and bar 1 may start with rests.
+    """
     if not notes:
         return []
     if len(beats) < 2:
         raise ValueError("need at least two beats")
     positions = [round(_beat_at(n.start, beats) * steps) for n in notes]
-    origin = min(positions) // steps * steps
+    if downbeat is None:
+        origin = min(positions) // steps * steps
+    else:
+        bar = beats_per_bar * steps
+        anchor = round(_beat_at(downbeat, beats)) * steps
+        origin = anchor + (min(positions) - anchor) // bar * bar
     slots: dict[int, dict[int, NoteEvent]] = {}
     for position, note in zip(positions, notes):
         same = slots.setdefault(position - origin, {})

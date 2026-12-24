@@ -36,9 +36,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--capo", type=int, choices=range(0, 13), default=0, metavar="0-12")
     p.add_argument("--position", type=int, choices=range(1, 16), metavar="1-15",
                    help="fret where the index finger mostly sits, counted from the capo")
-    p.add_argument("--bpm", type=float, help="fixed tempo, first note on beat 1 (default: detect beats)")
+    p.add_argument("--bpm", type=float, help="fixed tempo; beat 1 is the first note or --downbeat (default: detect beats)")
     p.add_argument("--beats-per-bar", type=int, choices=range(2, 8), default=4, metavar="2-7")
-    p.add_argument("--grid", type=int, choices=(8, 16), default=16, help="shortest note value")
+    p.add_argument("--grid", type=int, choices=(8, 12, 16), default=16,
+                   help="notes per whole note: 8 eighths, 12 eighth-note triplets, 16 sixteenths")
+    p.add_argument("--downbeat", type=seconds, metavar="TIME",
+                   help="time in the file of any bar's first beat; sets the bar lines")
     p.add_argument("--sensitivity", type=float, default=0.35, help="0.1 (fewer notes) to 0.9 (more notes)")
     return p
 
@@ -50,6 +53,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"no such file: {args.input}")
     if args.end is not None and args.end <= args.start:
         parser.error("--end must be after --start")
+    if args.downbeat is not None and (
+        args.downbeat < args.start or (args.end is not None and args.downbeat > args.end)
+    ):
+        parser.error("--downbeat must lie between --start and --end")
     if args.bpm is not None and not 20 <= args.bpm <= 400:
         parser.error("--bpm must be between 20 and 400")
     if not 0.1 <= args.sensitivity <= 0.9:
@@ -57,6 +64,7 @@ def main(argv: list[str] | None = None) -> int:
 
     tuning = TUNINGS[args.tuning]
     steps = args.grid // 4
+    downbeat = None if args.downbeat is None else args.downbeat - args.start
     base = args.output or args.input.with_suffix("")
     try:
         with tempfile.TemporaryDirectory() as tmp:
@@ -66,16 +74,19 @@ def main(argv: list[str] | None = None) -> int:
             if not notes:
                 print("No notes found. Try a higher --sensitivity.", file=sys.stderr)
                 return 1
-            beats = rhythm.fixed_beats(args.bpm, notes[0].start, notes[-1].end) if args.bpm else rhythm.track_beats(wav)
+            if args.bpm:
+                beats = rhythm.fixed_beats(args.bpm, notes[0].start, notes[-1].end, downbeat)
+            else:
+                beats = rhythm.track_beats(wav)
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     if len(beats) < 2:
         print("No steady beat found; assuming 120 BPM. Set --bpm for a better result.", file=sys.stderr)
-        beats = rhythm.fixed_beats(120, notes[0].start, notes[-1].end)
+        beats = rhythm.fixed_beats(120, notes[0].start, notes[-1].end, downbeat)
 
     bpm = rhythm.tempo_of(beats)
-    slots = rhythm.quantize(notes, beats, steps)
+    slots = rhythm.quantize(notes, beats, steps, args.beats_per_bar, downbeat)
     tab, dropped = fingering.assign(slots, tuning, args.capo, MAX_FRET, args.position)
     text = render.to_text(tab, tuning, args.capo, bpm, args.beats_per_bar, steps, args.input.stem)
 

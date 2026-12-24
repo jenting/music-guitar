@@ -57,24 +57,36 @@ def to_guitar_pro(path: Path, tab: list[TabSlot], tuning, capo, bpm, beats_per_b
         here = [s for s in tab if s.position // size == number]
         starts = [s.position % size for s in here]
         if not starts or starts[0] > 0:
-            _add(voice, None, (starts[0] if starts else size), steps, count)
+            _add(voice, None, 0, (starts[0] if starts else size), steps, count)
         for i, slot in enumerate(here):
             until = starts[i + 1] if i + 1 < len(starts) else size
-            _add(voice, slot, until - starts[i], steps, count)
+            _add(voice, slot, starts[i], until - starts[i], steps, count)
     gp.write(song, str(path), version=(5, 1, 0))
 
 
-def _add(voice, slot, length, steps, string_count) -> None:
-    """Append notes (or a rest) lasting length steps, tying across note values if needed."""
-    first = True
+def _durations(start, length, steps) -> list[gp.models.Duration]:
+    """Note values that fill length steps from start (counted from the bar line)."""
+    values = []
     while length:
-        # Largest plain note value that fits.
-        value = next(v for v in (1, 2, 4, 8, 16) if 4 * steps // v <= length and 4 * steps % v == 0)
-        status = gp.models.BeatStatus.normal if slot else gp.models.BeatStatus.rest
-        beat = gp.models.Beat(voice, duration=gp.models.Duration(value=value), status=status)
+        if steps == 3 and (start % 3 or length < 3):
+            # Inside a beat: triplet eighth or quarter, never crossing into the next beat.
+            size = min(length, 3 - start % 3)
+            values.append(gp.models.Duration(value=8 // size, tuplet=gp.models.Tuplet(3, 2)))
+        else:
+            value = next(v for v in (1, 2, 4, 8, 16) if 4 * steps // v <= length and 4 * steps % v == 0)
+            size = 4 * steps // value
+            values.append(gp.models.Duration(value=value))
+        start += size
+        length -= size
+    return values
+
+
+def _add(voice, slot, start, length, steps, string_count) -> None:
+    """Append notes (or a rest) lasting length steps, tying across note values if needed."""
+    status = gp.models.BeatStatus.normal if slot else gp.models.BeatStatus.rest
+    for i, duration in enumerate(_durations(start, length, steps)):
+        beat = gp.models.Beat(voice, duration=duration, status=status)
         for string, fret in slot.frets if slot else ():
-            kind = gp.models.NoteType.normal if first else gp.models.NoteType.tie
+            kind = gp.models.NoteType.tie if i else gp.models.NoteType.normal
             beat.notes.append(gp.models.Note(beat, value=fret, string=string_count - string, type=kind))
         voice.beats.append(beat)
-        length -= 4 * steps // value
-        first = False

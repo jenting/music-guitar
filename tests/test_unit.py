@@ -93,7 +93,7 @@ def test_text_lines_align():
     assert strings[0].startswith("e |-12") and strings[5].startswith("E |-0-")
 
 
-@pytest.mark.parametrize("beats_per_bar,steps", [(4, 4), (3, 4), (4, 2), (7, 4)])
+@pytest.mark.parametrize("beats_per_bar,steps", [(4, 4), (3, 4), (4, 2), (7, 4), (4, 3), (3, 3), (5, 3)])
 def test_guitar_pro_round_trip(tmp_path, beats_per_bar, steps):
     size = beats_per_bar * steps
     tab = [TabSlot(1, ((0, 3), (5, 0))), TabSlot(size - 1, ((2, 2),)), TabSlot(2 * size + 2, ((1, 5),))]
@@ -120,7 +120,7 @@ def test_time_argument(text, value):
     assert cli.seconds(text) == value
 
 
-@pytest.mark.parametrize("extra", [["--end", "1", "--start", "2"], ["--bpm", "0"], ["--sensitivity", "2"]])
+@pytest.mark.parametrize("extra", [["--end", "1", "--start", "2"], ["--bpm", "0"], ["--sensitivity", "2"], ["--downbeat", "1", "--start", "2"]])
 def test_bad_arguments_are_rejected(tmp_path, extra):
     source = tmp_path / "a.wav"
     source.touch()
@@ -146,3 +146,35 @@ def test_position_hint_moves_the_hand(position, frets):
 def test_position_hint_keeps_open_chords_at_the_nut():
     tab, _ = fingering.assign([slot(0, 48, 52, 55, 60, 64)], position=1)
     assert tab[0].frets == ((1, 3), (2, 2), (3, 0), (4, 1), (5, 0))
+
+
+def test_quantize_triplets():
+    beats = np.arange(0, 4) * 0.6
+    slots = rhythm.quantize([note(60, t) for t in (0.0, 0.21, 0.39, 0.6)], beats, steps=3)
+    assert [s.position for s in slots] == [0, 1, 2, 3]
+
+
+@pytest.mark.parametrize("downbeat,first", [(1.0, 8), (2.5, 8), (0.5, 0), (0.0, 4)])
+def test_downbeat_sets_the_bar_lines(downbeat, first):
+    beats = np.arange(0, 9) * 0.5  # in 3/4, bar lines fall every 1.5 s
+    slots = rhythm.quantize([note(60, 0.5), note(62, 1.0)], beats, 4, 3, downbeat)
+    assert [s.position for s in slots] == [first, first + 4]
+
+
+def test_fixed_beats_line_up_with_the_downbeat():
+    beats = rhythm.fixed_beats(120, 0.9, 3.0, downbeat=2.1)
+    assert beats[0] == pytest.approx(0.6) and beats[-1] >= 3.0
+    assert np.isclose(beats, 2.1).any()
+
+
+def test_triplets_fill_each_beat_completely():
+    for start in range(12):
+        for length in range(1, 13 - start):
+            time = start * 320
+            for d in render._durations(start, length, 3):
+                if d.tuplet.enters == 3:
+                    assert time // 960 == (time + d.time - 1) // 960  # stays inside one beat
+                else:
+                    assert time % 960 == 0
+                time += d.time
+            assert time == (start + length) * 320
