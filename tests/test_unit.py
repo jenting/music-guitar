@@ -2,7 +2,7 @@ import guitarpro as gp
 import numpy as np
 import pytest
 
-from guitartab import cli, fingering, render, rhythm
+from guitartab import cli, fingering, render, rhythm, tap
 from guitartab.fingering import STANDARD, TabSlot
 from guitartab.pitch import NoteEvent
 from guitartab.rhythm import Slot
@@ -121,7 +121,7 @@ def test_time_argument(text, value):
 
 
 @pytest.mark.parametrize("extra", [["--end", "1", "--start", "2"], ["--bpm", "0"], ["--sensitivity", "2"], ["--downbeat", "1", "--start", "2"],
-    ["--downbeat", "1", "--mark-every", "4"]])
+    ["--downbeat", "1", "--mark-every", "4"], ["--tap", "--downbeat", "1"]])
 def test_bad_arguments_are_rejected(tmp_path, extra):
     source = tmp_path / "a.wav"
     source.touch()
@@ -221,3 +221,49 @@ def test_known_bar_count_corrects_double_speed_tracking():
     beats, bars = rhythm.follow_downbeats(tracked, [0.0, 4.0, 8.0], 4, bars_between=2)
     assert bars == [2, 2]
     assert beats[:17] == pytest.approx(np.arange(17) * 0.5)
+
+
+def test_a_missed_mark_counts_as_two_bars():
+    beats = np.arange(0, 21) * 0.5
+    _, bars = rhythm.follow_downbeats(beats, [0.0, 2.0, 4.1, 8.0, 10.0], 4, bars_between=1)
+    assert bars == [1, 1, 2, 1]
+    _, bars = rhythm.follow_downbeats(beats, [0.0, 2.0, 6.0], 4, bars_between=1)
+    assert bars == [1, 2]
+
+
+def test_a_slow_bar_is_not_a_missed_mark():
+    _, bars = rhythm.follow_downbeats(np.arange(0, 21) * 0.5, [0.0, 2.0, 4.0, 7.2, 9.2], 4, bars_between=1)
+    assert bars == [1, 1, 1, 1]
+
+
+def run_taps(script, length=10.0):
+    """script: {time: key}; the clock advances 0.01 s per read."""
+    clock = [-0.05]
+    pending = sorted(script.items())
+
+    def read():
+        clock[0] += 0.01
+        return pending.pop(0)[1] if pending and pending[0][0] <= clock[0] else ""
+
+    return tap.collect(read, lambda: clock[0], length)
+
+
+def test_taps_undo_bounce_and_quit():
+    taps = run_taps({1.0: " ", 1.1: " ", 2.0: " ", 3.0: " ", 3.5: "\x7f", 4.0: "x", 5.0: " ", 6.0: "q", 7.0: " "})
+    assert taps == pytest.approx([1.0, 2.0, 5.0], abs=0.02)
+
+
+def test_tapping_stops_at_the_end():
+    assert run_taps({1.0: " ", 3.0: " "}, length=2.0) == pytest.approx([1.0], abs=0.02)
+
+
+def test_tap_needs_a_terminal(tmp_path, monkeypatch):
+    import io
+
+    monkeypatch.setattr("sys.stdin", io.StringIO())
+    with pytest.raises(ValueError, match="terminal"):
+        tap.record(tmp_path / "a.wav")
+
+
+def test_a_slightly_early_first_tap_counts_as_the_start():
+    assert run_taps({-0.04: " ", 2.0: " "}, length=3.0) == pytest.approx([0.0, 2.0], abs=0.02)

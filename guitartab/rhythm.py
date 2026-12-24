@@ -1,10 +1,13 @@
 """Place note events on a beat grid."""
 from dataclasses import dataclass
 from pathlib import Path
+from statistics import median_low
 
 import numpy as np
 
 from .pitch import NoteEvent
+
+MISSED_MARK = 1.75  # a gap this many times the usual one means a downbeat was not marked
 
 
 @dataclass(frozen=True)
@@ -49,10 +52,16 @@ def follow_downbeats(
     """Rebuild the beats so every downbeat opens a bar.
 
     Between two downbeats the tracked beats are stretched to bars_between bars (default: the
-    nearest whole number), keeping local tempo changes. Returns the beats and the bar counts.
+    nearest whole number), keeping local tempo changes. With bars_between, a gap about twice
+    the usual length counts as a missed mark. Returns the beats and the bar counts.
     """
     marks = [_beat_at(t, beats) for t in downbeats]
-    bars = [bars_between or max(1, round((b - a) / beats_per_bar)) for a, b in zip(marks, marks[1:])]
+    if bars_between and len(downbeats) > 1:
+        gaps = np.diff(downbeats)
+        gaps = gaps / median_low(gaps)  # the low median copes with one long gap out of two
+        bars = [bars_between * (round(g) if g >= MISSED_MARK else 1) for g in gaps]
+    else:
+        bars = [max(1, round((b - a) / beats_per_bar)) for a, b in zip(marks, marks[1:])]
     places = [marks[0] - k for k in range(int(np.ceil(max(marks[0], 0))), 0, -1)]
     for a, b, count in zip(marks, marks[1:], bars):
         places += list(np.linspace(a, b, count * beats_per_bar, endpoint=False))

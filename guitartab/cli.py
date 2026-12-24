@@ -4,7 +4,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import audio, fingering, pitch, render, rhythm
+from . import audio, fingering, pitch, render, rhythm, tap
 
 TUNINGS = {
     "standard": fingering.STANDARD,
@@ -45,8 +45,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="fret where the index finger mostly sits, counted from the capo")
     p.add_argument("--bpm", type=float, help="fixed tempo; beat 1 is the first note or --downbeat (default: detect beats)")
     p.add_argument("--beats-per-bar", type=int, choices=range(2, 8), default=4, metavar="2-7")
+    p.add_argument("--tap", action="store_true",
+                   help="play the recording and tap SPACE on each bar's first beat instead of typing --downbeat")
     p.add_argument("--mark-every", type=int, choices=range(1, 65), metavar="BARS",
-                   help="bars between one --downbeat time and the next (default: work it out from the tempo)")
+                   help="bars between one --downbeat time and the next (default: work it out from the tempo; 1 with --tap)")
     p.add_argument("--grid", type=int, choices=(8, 12, 16), default=16,
                    help="notes per whole note: 8 eighths, 12 eighth-note triplets, 16 sixteenths")
     p.add_argument("--downbeat", type=time_list, metavar="TIME[,TIME...]",
@@ -66,7 +68,9 @@ def main(argv: list[str] | None = None) -> int:
         args.downbeat[0] < args.start or (args.end is not None and args.downbeat[-1] > args.end)
     ):
         parser.error("--downbeat must lie between --start and --end")
-    if args.mark_every and len(args.downbeat or []) < 2:
+    if args.tap and args.downbeat:
+        parser.error("use either --tap or --downbeat")
+    if args.mark_every and not args.tap and len(args.downbeat or []) < 2:
         parser.error("--mark-every needs at least two --downbeat times")
     if args.bpm is not None and not 20 <= args.bpm <= 400:
         parser.error("--bpm must be between 20 and 400")
@@ -75,18 +79,28 @@ def main(argv: list[str] | None = None) -> int:
 
     tuning = TUNINGS[args.tuning]
     steps = args.grid // 4
-    downbeats = [t - args.start for t in args.downbeat or []]
+    mark_every = args.mark_every or (1 if args.tap else None)
+    marks = [t - args.start for t in args.downbeat or []]
     base = args.output or args.input.with_suffix("")
     try:
         with tempfile.TemporaryDirectory() as tmp:
             wav = Path(tmp) / "audio.wav"
             audio.extract(args.input, wav, args.start, args.end)
+            if args.tap:
+                marks = tap.record(wav)
+                if not marks:
+                    print("No taps recorded; nothing written.", file=sys.stderr)
+                    return 1
+                again = f"--downbeat {','.join(f'{t + args.start:.2f}' for t in marks)}"
+                if len(marks) > 1:
+                    again += f" --mark-every {mark_every}"
+                print(f"To reuse these taps: {again}")
             notes = pitch.detect(wav, min(tuning) + args.capo, max(tuning) + MAX_FRET, args.sensitivity)
             if not notes:
                 print("No notes found. Try a higher --sensitivity.", file=sys.stderr)
                 return 1
             starts = [n.start for n in notes]
-            downbeats = rhythm.snap(downbeats, starts)
+            downbeats = rhythm.snap(marks, starts)
             first_downbeat = downbeats[0] if downbeats else None
             if args.bpm:
                 beats = rhythm.fixed_beats(args.bpm, notes[0].start, notes[-1].end, first_downbeat)
@@ -94,8 +108,11 @@ def main(argv: list[str] | None = None) -> int:
                 beats = rhythm.track_beats(wav)
                 if len(downbeats) == 1 and len(beats) > 1:
                     # A lone mark picks the beat; the tracker places it more precisely than an ear.
-                    first_downbeat = rhythm.snap([args.downbeat[0] - args.start], beats, float("inf"))[0]
+                    first_downbeat = rhythm.snap(marks, beats, float("inf"))[0]
                     downbeats = [first_downbeat]
+    except KeyboardInterrupt:
+        print("\nCancelled; nothing written.", file=sys.stderr)
+        return 130
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
@@ -104,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
         beats = rhythm.fixed_beats(120, notes[0].start, notes[-1].end, first_downbeat)
     bar_counts = []
     if downbeats:
-        beats, bar_counts = rhythm.follow_downbeats(beats, downbeats, args.beats_per_bar, args.mark_every)
+        beats, bar_counts = rhythm.follow_downbeats(beats, downbeats, args.beats_per_bar, mark_every)
 
     bpm = rhythm.tempo_of(beats)
     slots = rhythm.quantize(notes, beats, steps, args.beats_per_bar, first_downbeat)
