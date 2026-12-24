@@ -1,108 +1,156 @@
-# guitartab
+<p align="center">
+  <img src="docs/hero.svg" alt="A guitar waveform above the tablature guitartab wrote from it" width="100%">
+</p>
 
-> **This repo is for guitar music only.** 這個 repo 只處理吉他音樂。
+<p align="center">
+  <b>English</b> · <a href="README.zh-TW.md">繁體中文</a>
+</p>
 
-把本機的吉他錄音或影片轉成 TAB **草稿**，輸出文字檔（`.tab.txt`）和 Guitar Pro 檔（`.gp5`）。
+<p align="center">
+  <img src="https://img.shields.io/badge/python-3.10%20%7C%203.11-ff9a4d" alt="Python 3.10 or 3.11">
+  <img src="https://img.shields.io/badge/output-Guitar%20Pro%20%2B%20text-ff9a4d" alt="Writes Guitar Pro and text tab">
+  <img src="https://img.shields.io/badge/runs-100%25%20locally-ff9a4d" alt="Runs locally">
+  <img src="https://img.shields.io/badge/guitar-only-ff9a4d" alt="Guitar only">
+</p>
 
-請用在自己的演奏，或你有權使用的素材。工具只讀本機檔案，不會下載影片。
-
-## 範圍
-
-- **處理**：六弦吉他的獨奏錄音，以及吉他專用的 TAB、調弦、capo 和指法。
-- **不處理**：其他樂器（鋼琴、貝斯、烏克麗麗、鼓等）、人聲，以及樂團混音。
-
-工具不會檢查輸入是不是吉他；放入其他聲音仍會產生 TAB，但結果沒有意義。
-
-## 安裝
-
-需要 Python 3.10 或 3.11。不必另外安裝 ffmpeg。
-
-```sh
-python3 -m venv .venv
-.venv/bin/pip install -e '.[dev]'
-```
-
-## 使用
+**Turn a solo guitar recording into a tab you can open, hear and fix in Guitar Pro.**
+Give it an audio or video file. It finds the notes, picks a string and fret for each one, and writes the bars.
 
 ```sh
-.venv/bin/guitartab 我的錄音.m4a
-.venv/bin/guitartab 練習.mp4 --start 0:10 --end 0:30 --capo 2 --bpm 92
+guitartab my-recording.mp4 --capo 2 --tap
 ```
 
-| 參數 | 用途 |
-|---|---|
-| `--start` / `--end` | 只處理一段 |
-| `--capo` | capo 位置；TAB 的格數從 capo 起算 |
-| `--position` | 左手食指大約在第幾格（1–15，從 capo 起算）。對選弦幫助最大；不確定時寧可填低一點 |
-| `--tuning` | `standard`、`drop-d`、`dadgad`、`open-g`、`half-down` |
-| `--bpm` | 固定速度，第一個音放在第 1 拍（有給 `--downbeat` 則以它為準）。有跟節拍器錄音時請用這個 |
-| `--beats-per-bar` | 每小節拍數（以四分音符計） |
-| `--grid` | 最短音符：`8` 八分、`12` 八分三連音、`16` 十六分（預設）。三連音為主的曲子要用 `12` |
-| `--downbeat` | 小節第一拍在檔案中的時間，用來校正小節線。長曲子可填多個，用逗號分隔，例如 `0:06,0:14.5,0:23` |
-| `--tap` | 播放錄音，讓你在每小節第一拍按空白鍵，不必手動填 `--downbeat` |
-| `--check` | 另外輸出 `.check.wav`：原錄音疊上節拍聲，小節第一拍高音、其他拍低音，用聽的檢查小節線 |
-| `--mark-every` | 每兩個 `--downbeat` 時間之間有幾小節。填多個時間時建議一定要給 |
-| `--sensitivity` | 音太多就調低，漏音就調高（0.1–0.9，預設 0.35） |
-| `-o` | 輸出路徑，不含副檔名 |
+## Why guitartab
 
-同名的輸出檔會被覆寫；修改過的 `.gp5` 請另存新檔。
+- 🎸 **Built for guitar, not adapted to it.** It searches for hand shapes a player can actually reach, with capo and five tunings.
+- 🥁 **Tap the bars yourself.** Hit SPACE on each downbeat while the recording plays, and bar lines follow a performance that speeds up and slows down.
+- 👂 **Check it by ear.** `--check` mixes clicks into the recording, so you can hear whether the bars are right without reading a note.
+- 🎼 **Real, editable output.** You get a `.gp5` file with tuplets and ties, plus plain-text tab.
+- 🔒 **Your recordings stay with you.** Everything runs on your computer. No account, no upload.
+- 📏 **Measured on real guitars.** The results below include the bad ones.
 
-### 用空白鍵標小節線
+## Quick start
+
+You need Python 3.10 or 3.11. ffmpeg is included.
 
 ```sh
-.venv/bin/guitartab 曲子.mp4 --capo 2 --tap
+python3 -m venv guitartab-env
+guitartab-env/bin/pip install git+https://github.com/jenting/music-guitar
+guitartab-env/bin/guitartab my-recording.mp4
 ```
 
-倒數 3 秒後開始播放。每到小節第一拍按一下空白鍵，按錯按 Backspace，提早結束按 `q`。播完會自動轉譜，並印出這次的 `--downbeat` 時間，之後調整其他參數時可以直接貼上，不必重按。
+This writes `my-recording.tab.txt` and `my-recording.gp5` next to your file, replacing any earlier versions.
 
-- 不確定標得對不對時，加上 `--check` 再聽一次；高音的「叮」應該落在每小節第一拍。
-- 漏按一次沒關係，間隔約為平常兩倍時會自動補算。
-- 每 2 小節按一次的話，加上 `--mark-every 2`。
-- 藍牙耳機的延遲會讓標記偏掉，建議用喇叭或有線耳機。
-- 需要 macOS 或 Linux 的終端機。
+## See it work
 
-## 流程
+*Spanish Romance*, from a [public-domain video](https://commons.wikimedia.org/wiki/File:Alisa_Gladyseva-Romanza_Espa%C3%B1ola.ogv) performed by Alisa Gladyseva. The bar times were supplied with `--downbeat`; the notes and fingering are unedited:
 
-解碼音訊 → basic-pitch 偵測音高 → 對齊節拍 → 動態規劃選指法 → 輸出
-
-## 已知限制
-
-- 低音的泛音常被誤認成高八度的音。
-- 還在響的弦有時會被寫成又彈了一次。
-- 同一次輸出只能用一種 `--grid`，三連音和十六分音符不能混用。
-- 自動偵測拍點時，長曲子的小節線會漸漸偏掉；請用 `--tap`，或每 2 到 4 小節標一個 `--downbeat` 並加上 `--mark-every`。
-- 不支援搥勾弦、滑音、推弦、泛音和拍弦的標記。
-- 指法是推算的。沒有給 `--position` 時，高把位的獨奏多半會選錯弦。
-- 自動偵測的速度可能是實際的一半或兩倍；彈性速度請分段處理。
-
-## 測試
-
-```sh
-.venv/bin/pytest tests/test_unit.py        # 快
-.venv/bin/pytest tests/test_e2e.py -rP     # 含模型，會印出準確度
+```
+   [2]                 [3]
+    1     2     3       1     2     3
+e |-7-----5-----3-----|-3-----2-----0-----|
+B |---0-----0-----0---|---0-----0-----0---|
+G |-----0-----0-------|-----0-----0-----0-|
+D |-------------------|-2-----------------|
+A |-7-----------------|-------------------|
+E |-0-----------------|-0-----------------|
 ```
 
-測試用的是合成撥弦聲，只用來防止退步。
+The melody and bar lines match the published score. It isn't perfect: the 7 on the A string is an overtone, and one open G is missing. That is what a good draft looks like.
 
-## 真實錄音的準確度
+## Get a better tab in three steps
 
-用 12 段沒拿來調參數的 [GuitarSet](https://zenodo.org/records/3371780)（CC BY 4.0）木吉他錄音測得：
+1. **Tell it what you know.** `--capo`, `--tuning`, and `--position` (the fret where your index finger mostly sits).
+2. **Tap the bars and listen back.**
+   ```sh
+   guitartab my-recording.mp4 --tap --check
+   ```
+   The high click should land on beat 1 of every bar.
+3. **Fix the rest by ear** in Guitar Pro, MuseScore or any editor that opens `.gp5`.
 
-| | 伴奏 | 獨奏 |
+## How good is it?
+
+**Notes and strings**, on 12 [GuitarSet](https://zenodo.org/records/3371780) recordings that were not used for tuning:
+
+| | Accompaniment | Solo |
 |---|---|---|
-| 寫出的音有多少是對的 | 82% | 86% |
-| 實際的音有多少被抓到 | 70% | 92% |
-| 選對弦，沒給 `--position` | 68% | 33% |
-| 選對弦，`--position` 準確 | 79% | 83% |
-| 選對弦，`--position` 低 2 格 / 高 2 格 | 74% / 68% | 72% / 45% |
+| Written notes that are correct | 82% | **86%** |
+| Played notes that are found | 70% | **92%** |
+| Right string, without `--position` | 68% | 33% |
+| Right string, with the right `--position` | 79% | **83%** |
 
-選弦是在音高和拍點都正確的前提下測的。basic-pitch 的訓練資料可能包含 GuitarSet，所以抓音的數字可能偏樂觀。
+**Bar lines**, on four complete classical recordings compared with published scores. This is the share of correctly found notes that also land in the right place in the bar:
 
-小節線：四首完整的古典吉他錄音，和公版樂譜比對。數字是抓對的音當中，在小節裡位置也正確的比例；標記時間加了約 60 毫秒的隨機誤差，模擬用耳朵標記。
+| | Automatic | One mark per bar |
+|---|---|---|
+| Carcassi, Op. 26 No. 3 | 8% | **90%** |
+| Carcassi, Op. 60 No. 1 | 89% | **93%** |
+| Carcassi, Op. 60 No. 6 | 11% | **89%** |
+| Spanish Romance | 29% | **78%** |
 
-| 曲目 | 不標記 | 每 4 小節標一次 | 每 2 小節標一次 | 每小節標一次 |
-|---|---|---|---|---|
-| Carcassi Op. 26 No. 3 | 8% | 80% | 88% | 90% |
-| Carcassi Op. 60 No. 1 | 89% | 92% | 86% | 93% |
-| Carcassi Op. 60 No. 6 | 11% | 74% | 84% | 89% |
-| Romance | 29% | 48% | 64% | 78% |
+<details>
+<summary>How these were measured</summary>
+
+- String choice was tested with the correct notes and timing given, to isolate the fingering step. If `--position` is 2 frets too low, solos drop to 72%; 2 frets too high, 45%. When unsure, guess low.
+- The note detector, basic-pitch, may have been trained on GuitarSet, so the note scores may be optimistic.
+- Marks for the bar-line test came from aligning each score to its recording, plus about 60 ms of random error to imitate tapping. They were not tapped by a person.
+- The scores come from the [Mutopia Project](https://www.mutopiaproject.org) and the recordings from Wikimedia Commons.
+
+</details>
+
+## Options
+
+| Option | What it does |
+|---|---|
+| `--start`, `--end` | Transcribe only part of the file, e.g. `--start 0:10 --end 0:30` |
+| `--capo` | Capo fret; tab numbers count from the capo |
+| `--tuning` | `standard`, `drop-d`, `dadgad`, `open-g`, `half-down` |
+| `--position` | Where the index finger mostly sits, 1 to 15. The biggest help for string choice |
+| `--tap` | Play the recording and tap SPACE on each bar's first beat |
+| `--check` | Also write `.check.wav`, the recording with clicks on the beats |
+| `--downbeat` | Bar start times, if you already know them, e.g. `0:06,0:14.5,0:23` |
+| `--mark-every` | Bars between one mark and the next |
+| `--bpm` | Fixed tempo, for recordings made to a metronome |
+| `--beats-per-bar` | Quarter-note beats in each bar, 2 to 7 |
+| `--grid` | Shortest note: `8`, `12` (eighth-note triplets) or `16` |
+| `--sensitivity` | Lower it for fewer extra notes, raise it for fewer missed ones (default 0.35) |
+| `-o` | Output path without the extension |
+
+While tapping: Backspace undoes, `q` finishes early, Ctrl-C cancels. One missed tap is filled in for you. Use speakers or wired headphones, because Bluetooth delay shifts the taps.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Audio or video] --> B[Find notes<br/>basic-pitch]
+    B --> C[Place on beats<br/>librosa + your taps]
+    C --> D[Choose strings and frets<br/>shortest-path search]
+    D --> E[Guitar Pro + text tab]
+```
+
+The fingering step lists the playable shapes for every chord, then finds the path through them with the least stretching and hand movement.
+
+## Limits
+
+- **Solo six-string guitar only.** No bands, vocals or other instruments. It won't stop you, but the tab will be nonsense.
+- It writes a **draft**. Expect some overtones written as notes, and ringing strings written twice.
+- Slides, bends, hammer-ons, harmonics and percussive hits are not marked.
+- One run uses one `--grid`, so triplets and sixteenths can't be mixed.
+- Video files are used for their sound only.
+- Tested on macOS. `--tap` needs a macOS or Linux terminal; Windows is not supported yet.
+
+Please use it on your own playing or on recordings you have the right to use. It reads local files and does not download videos.
+
+## Development
+
+```sh
+git clone https://github.com/jenting/music-guitar && cd music-guitar
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+.venv/bin/pytest
+```
+
+Found a recording it gets badly wrong? [Open an issue](https://github.com/jenting/music-guitar/issues) with the command you ran and what you expected.
+
+## Thanks
+
+[basic-pitch](https://github.com/spotify/basic-pitch) by Spotify, [librosa](https://librosa.org), [PyGuitarPro](https://github.com/Perlence/PyGuitarPro), [GuitarSet](https://zenodo.org/records/3371780) (CC BY 4.0), the Mutopia Project, and the performers who shared their recordings on Wikimedia Commons.
