@@ -36,6 +36,30 @@ def tempo_of(beats: np.ndarray) -> float:
     return 60.0 / float(np.median(np.diff(beats)))
 
 
+def snap(times: list[float], targets: np.ndarray, reach: float = 0.12) -> list[float]:
+    """Move each time onto the nearest target, if one is within reach."""
+    targets = np.asarray(targets)
+    nearest = [float(targets[np.abs(targets - t).argmin()]) for t in times]
+    return [n if abs(n - t) <= reach else t for t, n in zip(times, nearest)]
+
+
+def follow_downbeats(
+    beats: np.ndarray, downbeats: list[float], beats_per_bar: int, bars_between: int | None = None
+) -> tuple[np.ndarray, list[int]]:
+    """Rebuild the beats so every downbeat opens a bar.
+
+    Between two downbeats the tracked beats are stretched to bars_between bars (default: the
+    nearest whole number), keeping local tempo changes. Returns the beats and the bar counts.
+    """
+    marks = [_beat_at(t, beats) for t in downbeats]
+    bars = [bars_between or max(1, round((b - a) / beats_per_bar)) for a, b in zip(marks, marks[1:])]
+    places = [marks[0] - k for k in range(int(np.ceil(max(marks[0], 0))), 0, -1)]
+    for a, b, count in zip(marks, marks[1:], bars):
+        places += list(np.linspace(a, b, count * beats_per_bar, endpoint=False))
+    places += [marks[-1] + k for k in range(int(np.ceil(max(len(beats) - 1 - marks[-1], 0))) + 2)]
+    return np.array([_time_at(p, beats) for p in places]), bars
+
+
 def quantize(
     notes: list[NoteEvent],
     beats: np.ndarray,
@@ -74,3 +98,13 @@ def _beat_at(time: float, beats: np.ndarray) -> float:
     if time > beats[-1]:
         return len(beats) - 1 + (time - beats[-1]) / (beats[-1] - beats[-2])
     return float(np.interp(time, beats, np.arange(len(beats))))
+
+
+def _time_at(place: float, beats: np.ndarray) -> float:
+    """Inverse of _beat_at."""
+    last = len(beats) - 1
+    if place < 0:
+        return float(beats[0] + place * (beats[1] - beats[0]))
+    if place > last:
+        return float(beats[-1] + (place - last) * (beats[-1] - beats[-2]))
+    return float(np.interp(place, np.arange(len(beats)), beats))

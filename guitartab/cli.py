@@ -26,6 +26,13 @@ def seconds(text: str) -> float:
     return total
 
 
+def time_list(text: str) -> list[float]:
+    times = [seconds(part.strip()) for part in text.split(",")]
+    if any(b <= a for a, b in zip(times, times[1:])):
+        raise argparse.ArgumentTypeError("times must be in increasing order")
+    return times
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="guitartab", description="Guitar music only: draft tab from a local audio or video file of solo guitar.")
     p.add_argument("input", type=Path)
@@ -38,10 +45,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="fret where the index finger mostly sits, counted from the capo")
     p.add_argument("--bpm", type=float, help="fixed tempo; beat 1 is the first note or --downbeat (default: detect beats)")
     p.add_argument("--beats-per-bar", type=int, choices=range(2, 8), default=4, metavar="2-7")
+    p.add_argument("--mark-every", type=int, choices=range(1, 65), metavar="BARS",
+                   help="bars between one --downbeat time and the next (default: work it out from the tempo)")
     p.add_argument("--grid", type=int, choices=(8, 12, 16), default=16,
                    help="notes per whole note: 8 eighths, 12 eighth-note triplets, 16 sixteenths")
-    p.add_argument("--downbeat", type=seconds, metavar="TIME",
-                   help="time in the file of any bar's first beat; sets the bar lines")
+    p.add_argument("--downbeat", type=time_list, metavar="TIME[,TIME...]",
+                   help="times in the file where a bar starts; add one every few bars to keep long pieces aligned")
     p.add_argument("--sensitivity", type=float, default=0.35, help="0.1 (fewer notes) to 0.9 (more notes)")
     return p
 
@@ -54,9 +63,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.end is not None and args.end <= args.start:
         parser.error("--end must be after --start")
     if args.downbeat is not None and (
-        args.downbeat < args.start or (args.end is not None and args.downbeat > args.end)
+        args.downbeat[0] < args.start or (args.end is not None and args.downbeat[-1] > args.end)
     ):
         parser.error("--downbeat must lie between --start and --end")
+    if args.mark_every and len(args.downbeat or []) < 2:
+        parser.error("--mark-every needs at least two --downbeat times")
     if args.bpm is not None and not 20 <= args.bpm <= 400:
         parser.error("--bpm must be between 20 and 400")
     if not 0.1 <= args.sensitivity <= 0.9:
@@ -64,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
 
     tuning = TUNINGS[args.tuning]
     steps = args.grid // 4
-    downbeat = None if args.downbeat is None else args.downbeat - args.start
+    downbeats = [t - args.start for t in args.downbeat or []]
     base = args.output or args.input.with_suffix("")
     try:
         with tempfile.TemporaryDirectory() as tmp:
@@ -74,19 +85,29 @@ def main(argv: list[str] | None = None) -> int:
             if not notes:
                 print("No notes found. Try a higher --sensitivity.", file=sys.stderr)
                 return 1
+            starts = [n.start for n in notes]
+            downbeats = rhythm.snap(downbeats, starts)
+            first_downbeat = downbeats[0] if downbeats else None
             if args.bpm:
-                beats = rhythm.fixed_beats(args.bpm, notes[0].start, notes[-1].end, downbeat)
+                beats = rhythm.fixed_beats(args.bpm, notes[0].start, notes[-1].end, first_downbeat)
             else:
                 beats = rhythm.track_beats(wav)
+                if len(downbeats) == 1 and len(beats) > 1:
+                    # A lone mark picks the beat; the tracker places it more precisely than an ear.
+                    first_downbeat = rhythm.snap([args.downbeat[0] - args.start], beats, float("inf"))[0]
+                    downbeats = [first_downbeat]
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     if len(beats) < 2:
         print("No steady beat found; assuming 120 BPM. Set --bpm for a better result.", file=sys.stderr)
-        beats = rhythm.fixed_beats(120, notes[0].start, notes[-1].end, downbeat)
+        beats = rhythm.fixed_beats(120, notes[0].start, notes[-1].end, first_downbeat)
+    bar_counts = []
+    if downbeats:
+        beats, bar_counts = rhythm.follow_downbeats(beats, downbeats, args.beats_per_bar, args.mark_every)
 
     bpm = rhythm.tempo_of(beats)
-    slots = rhythm.quantize(notes, beats, steps, args.beats_per_bar, downbeat)
+    slots = rhythm.quantize(notes, beats, steps, args.beats_per_bar, first_downbeat)
     tab, dropped = fingering.assign(slots, tuning, args.capo, MAX_FRET, args.position)
     text = render.to_text(tab, tuning, args.capo, bpm, args.beats_per_bar, steps, args.input.stem)
 
@@ -96,6 +117,8 @@ def main(argv: list[str] | None = None) -> int:
     render.to_guitar_pro(gp_path, tab, tuning, args.capo, bpm, args.beats_per_bar, steps, args.input.stem)
     print(text)
     print(f"{sum(len(s.frets) for s in tab)} notes, {dropped} dropped as unplayable")
+    if bar_counts:
+        print(f"Bars between downbeats: {', '.join(map(str, bar_counts))} (if wrong, set --mark-every)")
     print(f"Wrote {text_path} and {gp_path}")
     return 0
 

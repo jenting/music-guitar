@@ -120,7 +120,8 @@ def test_time_argument(text, value):
     assert cli.seconds(text) == value
 
 
-@pytest.mark.parametrize("extra", [["--end", "1", "--start", "2"], ["--bpm", "0"], ["--sensitivity", "2"], ["--downbeat", "1", "--start", "2"]])
+@pytest.mark.parametrize("extra", [["--end", "1", "--start", "2"], ["--bpm", "0"], ["--sensitivity", "2"], ["--downbeat", "1", "--start", "2"],
+    ["--downbeat", "1", "--mark-every", "4"]])
 def test_bad_arguments_are_rejected(tmp_path, extra):
     source = tmp_path / "a.wav"
     source.touch()
@@ -178,3 +179,45 @@ def test_triplets_fill_each_beat_completely():
                     assert time % 960 == 0
                 time += d.time
             assert time == (start + length) * 320
+
+
+def test_downbeats_repair_a_missed_beat():
+    true = np.arange(0, 17) * 0.5
+    tracked = np.delete(true, 6)  # the tracker skipped one beat
+    beats, bars = rhythm.follow_downbeats(tracked, [0.0, 4.0, 8.0], 4)
+    assert bars == [2, 2]
+    slots = rhythm.quantize([note(60, t) for t in true], beats, 4, 4, 0.0)
+    assert [s.position for s in slots if s.position % 32 == 0] == [0, 32, 64]
+    assert slots[8].position == 32 and slots[16].position == 64
+
+
+def test_downbeats_leave_correct_beats_alone():
+    tracked = np.array([0, 0.5, 1.1, 1.6, 2.0, 2.6, 3.1, 3.5, 4.0])
+    beats, _ = rhythm.follow_downbeats(tracked, [0.0, 2.0, 4.0], 4)
+    assert beats[:9] == pytest.approx(tracked)
+
+
+def test_rough_bpm_with_downbeats_follows_the_real_tempo():
+    beats = rhythm.fixed_beats(100, 1.0, 9.0, 1.0)  # really 120
+    beats, bars = rhythm.follow_downbeats(beats, [1.0, 5.0, 9.0], 4)
+    assert bars == [2, 2]
+    assert beats[:17] == pytest.approx(1.0 + np.arange(17) * 0.5)
+
+
+def test_snap_only_reaches_nearby_notes():
+    assert rhythm.snap([1.05, 2.5], [1.0, 2.0]) == [1.0, 2.5]
+
+
+@pytest.mark.parametrize("text", ["5,3", "1,,2", "1,1"])
+def test_bad_time_lists_are_rejected(text):
+    import argparse
+
+    with pytest.raises(argparse.ArgumentTypeError):
+        cli.time_list(text)
+
+
+def test_known_bar_count_corrects_double_speed_tracking():
+    tracked = np.arange(0, 33) * 0.25  # really 0.5 s per beat
+    beats, bars = rhythm.follow_downbeats(tracked, [0.0, 4.0, 8.0], 4, bars_between=2)
+    assert bars == [2, 2]
+    assert beats[:17] == pytest.approx(np.arange(17) * 0.5)
