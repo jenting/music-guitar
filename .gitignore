@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+build/
+# recordings and generated tabs
+*.wav
+*.mp3
+*.m4a
+*.mp4
+*.mov
+*.gp5
+*.tab.txt

@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "guitartab"
+version = "0.1.0"
+description = "Guitar music only: draft tablature from a solo guitar recording"
+requires-python = ">=3.10,<3.12"
+dependencies = [
+  "basic-pitch==0.4.0",
+  "PyGuitarPro==0.11",
+  "imageio-ffmpeg>=0.6",
+  "librosa>=0.10",
+  "numpy",
+  "setuptools<81",  # resampy (via basic-pitch) still imports pkg_resources
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+guitartab = "guitartab.cli:main"
+
+[tool.setuptools]
+packages = ["guitartab"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["e2e: runs the real pitch model on synthesized audio"]

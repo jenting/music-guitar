@@ -1,0 +1,141 @@
+import guitarpro as gp
+import numpy as np
+import pytest
+
+from guitartab import cli, fingering, render, rhythm
+from guitartab.fingering import STANDARD, TabSlot
+from guitartab.pitch import NoteEvent, merge_ringing
+from guitartab.rhythm import Slot
+
+
+def note(pitch, start=0.0, strength=0.5):
+    return NoteEvent(start, start + 0.4, pitch, strength)
+
+
+def slot(position, *pitches):
+    return Slot(position, tuple(note(p) for p in pitches))
+
+
+def sounding(tab, tuning=STANDARD, capo=0):
+    return [sorted(tuning[s] + capo + f for s, f in t.frets) for t in tab]
+
+
+def test_quantize_groups_near_simultaneous_notes():
+    beats = np.arange(0, 5) * 0.5
+    slots = rhythm.quantize([note(40, 0.01), note(64, 0.03), note(60, 0.26)], beats)
+    assert [(s.position, [n.pitch for n in s.notes]) for s in slots] == [(0, [40, 64]), (2, [60])]
+
+
+def test_quantize_starts_bar_one_on_first_notes_beat():
+    beats = np.arange(0, 9) * 0.5
+    assert [s.position for s in rhythm.quantize([note(60, 1.25), note(62, 1.5)], beats)] == [2, 4]
+
+
+def test_quantize_handles_notes_outside_tracked_beats():
+    beats = np.array([1.0, 1.5, 2.0])
+    assert [s.position for s in rhythm.quantize([note(60, 0.5), note(62, 3.0)], beats)] == [0, 20]
+
+
+def test_quantize_follows_changing_tempo():
+    beats = np.array([0, 0.5, 1.0, 1.8, 2.6])
+    assert [s.position for s in rhythm.quantize([note(60, t) for t in beats], beats)] == [0, 4, 8, 12, 16]
+
+
+def test_open_c_chord_uses_the_usual_shape():
+    tab, dropped = fingering.assign([slot(0, 48, 52, 55, 60, 64)])
+    assert tab[0].frets == ((1, 3), (2, 2), (3, 0), (4, 1), (5, 0))
+    assert dropped == 0
+
+
+def test_f_barre_chord_is_playable():
+    tab, dropped = fingering.assign([slot(0, 41, 48, 53, 57, 60, 65)])
+    assert [f for _, f in tab[0].frets] == [1, 3, 3, 2, 1, 1]
+    assert dropped == 0
+
+
+def test_line_up_the_neck_stays_in_position():
+    line = [slot(i, p) for i, p in enumerate([76, 74, 72, 71, 72, 74, 76])]
+    tab, _ = fingering.assign(line)
+    frets = [f for t in tab for _, f in t.frets if f]
+    assert sounding(tab) == [[p] for p in [76, 74, 72, 71, 72, 74, 76]]
+    assert max(frets) - min(frets) <= 5
+
+
+@pytest.mark.parametrize("capo", [0, 2, 5])
+@pytest.mark.parametrize("tuning", cli.TUNINGS.values(), ids=cli.TUNINGS)
+def test_pitches_survive_and_shapes_are_playable(tuning, capo):
+    rng = np.random.default_rng(1)
+    slots = []
+    for i in range(40):
+        pitches = rng.choice(np.arange(min(tuning) + capo, max(tuning) + 15), rng.integers(1, 5), replace=False)
+        slots.append(slot(i, *sorted(int(p) for p in pitches)))
+    tab, dropped = fingering.assign(slots, tuning, capo)
+    assert sum(len(t.frets) for t in tab) + dropped == sum(len(s.notes) for s in slots)
+    wanted = {s.position: {n.pitch for n in s.notes} for s in slots}
+    for t, got in zip(tab, sounding(tab, tuning, capo)):
+        assert set(got) <= wanted[t.position]
+        assert len({s for s, _ in t.frets}) == len(t.frets)
+        fretted = [f for _, f in t.frets if f]
+        assert not fretted or max(fretted) - min(fretted) <= fingering.MAX_SPAN
+
+
+def test_unreachable_chord_drops_the_weakest_note():
+    notes = (note(40, strength=0.9), note(41, strength=0.2), note(64, strength=0.8))
+    tab, dropped = fingering.assign([Slot(0, notes)])
+    assert dropped == 1 and sounding(tab) == [[40, 64]]
+
+
+def test_text_lines_align():
+    tab = [TabSlot(0, ((0, 0), (5, 12))), TabSlot(18, ((4, 3),))]
+    lines = render.to_text(tab, STANDARD, 0, 100).splitlines()
+    strings = [l for l in lines if "|" in l]
+    assert len(strings) == 6 and len({len(l) for l in strings}) == 1
+    assert strings[0].startswith("e |-12") and strings[5].startswith("E |-0-")
+
+
+@pytest.mark.parametrize("beats_per_bar,steps", [(4, 4), (3, 4), (4, 2), (7, 4)])
+def test_guitar_pro_round_trip(tmp_path, beats_per_bar, steps):
+    size = beats_per_bar * steps
+    tab = [TabSlot(1, ((0, 3), (5, 0))), TabSlot(size - 1, ((2, 2),)), TabSlot(2 * size + 2, ((1, 5),))]
+    path = tmp_path / "x.gp5"
+    render.to_guitar_pro(path, tab, STANDARD, 2, 96, beats_per_bar, steps)
+    song = gp.parse(str(path))
+    track = song.tracks[0]
+    assert (song.tempo, track.offset, len(track.measures)) == (96, 2, 3)
+    assert [s.value for s in track.strings] == list(reversed(STANDARD))
+    found = []
+    for number, measure in enumerate(track.measures):
+        time = 0
+        for beat in measure.voices[0].beats:
+            fresh = tuple(sorted((6 - n.string, n.value) for n in beat.notes if n.type == gp.models.NoteType.normal))
+            if fresh:
+                found.append(TabSlot(number * size + time * steps // 960, fresh))
+            time += beat.duration.time
+        assert time == beats_per_bar * 960  # every bar is exactly full
+    assert found == tab
+
+
+@pytest.mark.parametrize("text,value", [("12.5", 12.5), ("1:05", 65.0)])
+def test_time_argument(text, value):
+    assert cli.seconds(text) == value
+
+
+@pytest.mark.parametrize("extra", [["--end", "1", "--start", "2"], ["--bpm", "0"], ["--sensitivity", "2"]])
+def test_bad_arguments_are_rejected(tmp_path, extra):
+    source = tmp_path / "a.wav"
+    source.touch()
+    with pytest.raises(SystemExit):
+        cli.main([str(source), *extra])
+
+
+def test_undecodable_file_reports_an_error(tmp_path, capsys):
+    source = tmp_path / "a.wav"
+    source.write_text("not audio")
+    assert cli.main([str(source)]) == 1
+    assert "cannot decode" in capsys.readouterr().err
+
+
+def test_ringing_string_is_one_note_but_a_new_pluck_is_two():
+    notes = [note(60, 0.0), note(60, 0.4), note(60, 0.8), note(64, 0.8)]
+    merged = merge_ringing(notes, [5.0, 0.9, 3.0, 0.9])
+    assert [(n.pitch, n.start, n.end) for n in merged] == [(60, 0.0, 0.8), (60, 0.8, 1.2000000000000002), (64, 0.8, 1.2000000000000002)]
