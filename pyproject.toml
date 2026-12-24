@@ -15,6 +15,7 @@ dependencies = [
   "imageio-ffmpeg>=0.6",
   "librosa>=0.10",
   "numpy",
+  "reportlab>=4",
   "sounddevice>=0.4.6",
   "soundfile",
   "setuptools<81",  # resampy (via basic-pitch) still imports pkg_resources

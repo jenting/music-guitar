@@ -8,12 +8,12 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.10%20%7C%203.11-ff9a4d" alt="Python 3.10 or 3.11">
-  <img src="https://img.shields.io/badge/output-Guitar%20Pro%20%2B%20text-ff9a4d" alt="Writes Guitar Pro and text tab">
+  <img src="https://img.shields.io/badge/output-PDF%20%2B%20Guitar%20Pro-ff9a4d" alt="Writes PDF and Guitar Pro tab">
   <img src="https://img.shields.io/badge/runs-100%25%20locally-ff9a4d" alt="Runs locally">
   <img src="https://img.shields.io/badge/guitar-only-ff9a4d" alt="Guitar only">
 </p>
 
-**Turn a solo guitar recording into a tab you can open, hear and fix in Guitar Pro.**
+**Turn a solo guitar recording into a tab you can print as PDF, or open, hear and fix in Guitar Pro.**
 Give it an audio or video file. It finds the notes, picks a string and fret for each one, and writes the bars.
 
 ```sh
@@ -25,7 +25,7 @@ guitartab my-recording.mp4 --capo 2 --tap
 - 🎸 **Built for guitar, not adapted to it.** It searches for hand shapes a player can actually reach, with capo and five tunings.
 - 🥁 **Tap the bars yourself.** Hit SPACE on each downbeat while the recording plays, and bar lines follow a performance that speeds up and slows down.
 - 👂 **Check it by ear.** `--check` mixes clicks into the recording, so you can hear whether the bars are right without reading a note.
-- 🎼 **Real, editable output.** You get a `.gp5` file with tuplets and ties, plus plain-text tab.
+- 🎼 **Print it or edit it.** You get a clean PDF, a `.gp5` file with tuplets and ties, and plain-text tab.
 - 🔒 **Your recordings stay with you.** Everything runs on your computer. No account, no upload.
 - 📏 **Measured on real guitars.** The results below include the bad ones.
 
@@ -39,7 +39,7 @@ guitartab-env/bin/pip install git+https://github.com/jenting/music-guitar
 guitartab-env/bin/guitartab my-recording.mp4
 ```
 
-This writes `my-recording.tab.txt` and `my-recording.gp5` next to your file, replacing any earlier versions.
+This writes `my-recording.pdf`, `.gp5` and `.tab.txt` next to your file, replacing any earlier versions.
 
 ## See it work
 
@@ -125,7 +125,7 @@ flowchart LR
     A[Audio or video] --> B[Find notes<br/>basic-pitch]
     B --> C[Place on beats<br/>librosa + your taps]
     C --> D[Choose strings and frets<br/>shortest-path search]
-    D --> E[Guitar Pro + text tab]
+    D --> E[PDF, Guitar Pro, text tab]
 ```
 
 The fingering step lists the playable shapes for every chord, then finds the path through them with the least stretching and hand movement.
@@ -136,6 +136,7 @@ The fingering step lists the playable shapes for every chord, then finds the pat
 - It writes a **draft**. Expect some overtones written as notes, and ringing strings written twice.
 - Slides, bends, hammer-ons, harmonics and percussive hits are not marked.
 - One run uses one `--grid`, so triplets and sixteenths can't be mixed.
+- The PDF shows when notes start, not how long they ring. Edits made in Guitar Pro do not change it; export a new PDF from there.
 - Video files are used for their sound only.
 - Tested on macOS. `--tap` needs a macOS or Linux terminal; Windows is not supported yet.
 

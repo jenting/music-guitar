@@ -15,4 +15,5 @@ build/
 *.mkv
 *.flac
 *.gp5
+*.pdf
 *.tab.txt

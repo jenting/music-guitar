@@ -6,7 +6,7 @@ from pathlib import Path
 
 import soundfile
 
-from . import audio, click, fingering, pitch, render, rhythm, tap
+from . import audio, click, fingering, pdf, pitch, render, rhythm, tap
 
 TUNINGS = {
     "standard": fingering.STANDARD,
@@ -138,11 +138,13 @@ def main(argv: list[str] | None = None) -> int:
     text_path, gp_path = Path(f"{base}.tab.txt"), Path(f"{base}.gp5")
     text_path.write_text(text, encoding="utf-8")
     render.to_guitar_pro(gp_path, tab, tuning, args.capo, bpm, args.beats_per_bar, steps, args.input.stem)
+    pdf_path = Path(f"{base}.pdf")
+    pdf.write(pdf_path, tab, tuning, args.capo, bpm, args.beats_per_bar, steps, args.input.stem)
     print(text)
     print(f"{sum(len(s.frets) for s in tab)} notes, {dropped} dropped as unplayable")
     if bar_counts:
         print(f"Bars between downbeats: {', '.join(map(str, bar_counts))} (if wrong, set --mark-every)")
-    print(f"Wrote {text_path} and {gp_path}")
+    print(f"Wrote {pdf_path}, {gp_path} and {text_path}")
     if args.check:
         check_path = Path(f"{base}.check.wav")
         opening = rhythm.first_bar(notes, beats, steps, args.beats_per_bar, first_downbeat)

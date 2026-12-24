@@ -2,7 +2,7 @@ import guitarpro as gp
 import numpy as np
 import pytest
 
-from guitartab import cli, click, fingering, render, rhythm, tap
+from guitartab import cli, click, fingering, pdf, render, rhythm, tap
 from guitartab.fingering import STANDARD, TabSlot
 from guitartab.pitch import NoteEvent
 from guitartab.rhythm import Slot
@@ -295,3 +295,41 @@ def test_first_bar_agrees_with_the_tab(downbeat):
     opening = rhythm.first_bar(notes, beats, 4, 3, downbeat)
     for s, n in zip(rhythm.quantize(notes, beats, 4, 3, downbeat), notes):
         assert s.position == round((n.start / 0.5 - opening) * 4)
+
+
+@pytest.mark.parametrize("onsets,steps,values", [
+    ([0], 4, [(0, 0, False)]),
+    ([0, 2], 4, [(0, 1, False), (2, 1, False)]),
+    ([0, 1, 2, 3], 4, [(0, 2, False), (1, 2, False), (2, 2, False), (3, 2, False)]),
+    ([0, 3], 4, [(0, 1, True), (3, 2, False)]),
+    ([0, 1, 2], 3, [(0, 1, False), (1, 1, False), (2, 1, False)]),
+    ([0, 2], 3, [(0, 0, False), (2, 1, False)]),
+    ([0, 1], 2, [(0, 1, False), (1, 1, False)]),
+    ([], 4, []),
+])
+def test_pdf_rhythm_values(onsets, steps, values):
+    assert pdf.beat_values(onsets, steps) == values
+
+
+@pytest.mark.parametrize("title,bars,beats,steps", [("Etude", 1, 4, 4), ("練習曲", 90, 3, 3), ("x" * 200, 40, 7, 4), ("", 5, 2, 2)])
+def test_pdf_has_enough_pages(tmp_path, title, bars, beats, steps):
+    tab = [TabSlot(i * beats * steps, ((0, 0), (5, 12))) for i in range(bars)]
+    path = tmp_path / "x.pdf"
+    pdf.write(path, tab, STANDARD, 0, 100, beats, steps, title)
+    data = path.read_bytes()
+    lines = -(-bars // pdf.bars_per_line(beats * steps, 499))
+    assert data.startswith(b"%PDF")
+    assert data.count(b"/Type /Page\n") == (1 if lines <= 7 else 2 + (lines - 8) // 8)
+
+
+def test_pdf_embeds_the_font_of_a_chinese_title(tmp_path):
+    if pdf._title_font("練習曲") is None:
+        pytest.skip("no Chinese font on this computer")
+    pdf.write(tmp_path / "x.pdf", [], STANDARD, 0, 100, title="練習曲")
+    assert b"/FontFile2" in (tmp_path / "x.pdf").read_bytes()
+
+
+def test_pdf_title_falls_back_when_no_font_has_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(pdf, "WIDE_FONTS", ())
+    pdf.write(tmp_path / "x.pdf", [], STANDARD, 0, 100, title="練習曲")
+    assert pdf._title_font("Étude") == "Helvetica-Bold"
