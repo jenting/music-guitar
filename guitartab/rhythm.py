@@ -86,18 +86,24 @@ def quantize(
     if len(beats) < 2:
         raise ValueError("need at least two beats")
     positions = [round(_beat_at(n.start, beats) * steps) for n in notes]
-    if downbeat is None:
-        origin = min(positions) // steps * steps
-    else:
-        bar = beats_per_bar * steps
-        anchor = round(_beat_at(downbeat, beats)) * steps
-        origin = anchor + (min(positions) - anchor) // bar * bar
+    origin = first_bar(notes, beats, steps, beats_per_bar, downbeat) * steps
     slots: dict[int, dict[int, NoteEvent]] = {}
     for position, note in zip(positions, notes):
         same = slots.setdefault(position - origin, {})
         if note.pitch not in same or note.strength > same[note.pitch].strength:
             same[note.pitch] = note
     return [Slot(p, tuple(slots[p][k] for k in sorted(slots[p]))) for p in sorted(slots)]
+
+
+def first_bar(
+    notes: list[NoteEvent], beats: np.ndarray, steps: int, beats_per_bar: int, downbeat: float | None = None
+) -> int:
+    """Index of the beat that opens bar 1; negative if bar 1 starts before the first beat."""
+    beat = min(round(_beat_at(n.start, beats) * steps) for n in notes) // steps
+    if downbeat is None:
+        return beat
+    anchor = round(_beat_at(downbeat, beats))
+    return anchor + (beat - anchor) // beats_per_bar * beats_per_bar
 
 
 def _beat_at(time: float, beats: np.ndarray) -> float:

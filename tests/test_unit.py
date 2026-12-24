@@ -2,7 +2,7 @@ import guitarpro as gp
 import numpy as np
 import pytest
 
-from guitartab import cli, fingering, render, rhythm, tap
+from guitartab import cli, click, fingering, render, rhythm, tap
 from guitartab.fingering import STANDARD, TabSlot
 from guitartab.pitch import NoteEvent
 from guitartab.rhythm import Slot
@@ -267,3 +267,31 @@ def test_tap_needs_a_terminal(tmp_path, monkeypatch):
 
 def test_a_slightly_early_first_tap_counts_as_the_start():
     assert run_taps({-0.04: " ", 2.0: " "}, length=3.0) == pytest.approx([0.0, 2.0], abs=0.02)
+
+
+def clicks_in(path):
+    """(time, is high) for each click in an otherwise silent file."""
+    import soundfile
+
+    samples, rate = soundfile.read(str(path))
+    loud = np.flatnonzero(np.abs(samples) > 0.01)
+    found = []
+    for start in loud[np.diff(loud, prepend=-rate) > 0.1 * rate]:
+        spectrum = np.abs(np.fft.rfft(samples[start : start + 1000], 22050))
+        found.append((round(start / rate, 2), bool(np.argmax(spectrum) * rate / 22050 > 1300)))
+    return found
+
+
+def test_check_clicks_mark_bars_and_beats(tmp_path):
+    beats = np.array([-0.5, 0.0, 0.5, 1.0, 1.6, 2.2, 2.7, 9.0])  # first and last lie outside the audio
+    click.write(tmp_path / "c.wav", np.zeros(22050 * 3), 22050, beats, 2, 3)
+    assert clicks_in(tmp_path / "c.wav") == [(0.0, False), (0.5, True), (1.0, False), (1.6, False), (2.2, True), (2.7, False)]
+
+
+@pytest.mark.parametrize("downbeat", [None, 0.5, 2.0])
+def test_first_bar_agrees_with_the_tab(downbeat):
+    beats = np.arange(0, 12) * 0.5
+    notes = [note(60, t) for t in (1.0, 1.5, 2.0, 3.5)]
+    opening = rhythm.first_bar(notes, beats, 4, 3, downbeat)
+    for s, n in zip(rhythm.quantize(notes, beats, 4, 3, downbeat), notes):
+        assert s.position == round((n.start / 0.5 - opening) * 4)

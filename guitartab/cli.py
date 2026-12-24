@@ -4,7 +4,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import audio, fingering, pitch, render, rhythm, tap
+import soundfile
+
+from . import audio, click, fingering, pitch, render, rhythm, tap
 
 TUNINGS = {
     "standard": fingering.STANDARD,
@@ -49,6 +51,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="play the recording and tap SPACE on each bar's first beat instead of typing --downbeat")
     p.add_argument("--mark-every", type=int, choices=range(1, 65), metavar="BARS",
                    help="bars between one --downbeat time and the next (default: work it out from the tempo; 1 with --tap)")
+    p.add_argument("--check", action="store_true",
+                   help="also write the recording with clicks: high on each bar's first beat, low on the others")
     p.add_argument("--grid", type=int, choices=(8, 12, 16), default=16,
                    help="notes per whole note: 8 eighths, 12 eighth-note triplets, 16 sixteenths")
     p.add_argument("--downbeat", type=time_list, metavar="TIME[,TIME...]",
@@ -99,6 +103,8 @@ def main(argv: list[str] | None = None) -> int:
             if not notes:
                 print("No notes found. Try a higher --sensitivity.", file=sys.stderr)
                 return 1
+            if args.check:
+                samples, rate = soundfile.read(str(wav))
             starts = [n.start for n in notes]
             downbeats = rhythm.snap(marks, starts)
             first_downbeat = downbeats[0] if downbeats else None
@@ -137,6 +143,11 @@ def main(argv: list[str] | None = None) -> int:
     if bar_counts:
         print(f"Bars between downbeats: {', '.join(map(str, bar_counts))} (if wrong, set --mark-every)")
     print(f"Wrote {text_path} and {gp_path}")
+    if args.check:
+        check_path = Path(f"{base}.check.wav")
+        opening = rhythm.first_bar(notes, beats, steps, args.beats_per_bar, first_downbeat)
+        click.write(check_path, samples, rate, beats, opening, args.beats_per_bar)
+        print(f"Wrote {check_path}: the high click should fall on the first beat of every bar")
     return 0
 
 
