@@ -154,3 +154,7 @@ Found a recording it gets badly wrong? [Open an issue](https://github.com/jentin
 ## Thanks
 
 [basic-pitch](https://github.com/spotify/basic-pitch) by Spotify, [librosa](https://librosa.org), [PyGuitarPro](https://github.com/Perlence/PyGuitarPro), [GuitarSet](https://zenodo.org/records/3371780) (CC BY 4.0), the Mutopia Project, and the performers who shared their recordings on Wikimedia Commons.
+
+## License
+
+[MIT](LICENSE)

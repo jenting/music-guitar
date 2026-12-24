@@ -131,3 +131,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 ```
 
 轉得特別糟的錄音，歡迎[開 issue](https://github.com/jenting/music-guitar/issues)，附上你用的指令和預期結果。
+
+## 授權
+
+[MIT](LICENSE)

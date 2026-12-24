@@ -6,6 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "guitartab"
 version = "0.1.0"
 description = "Guitar music only: draft tablature from a solo guitar recording"
+readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.10,<3.12"
 dependencies = [
   "basic-pitch==0.4.0",
