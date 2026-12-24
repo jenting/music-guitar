@@ -11,6 +11,8 @@ from .rhythm import Slot
 STANDARD = (40, 45, 50, 55, 59, 64)  # open strings, low E to high e
 MAX_SPAN = 4  # frets between lowest and highest fretted note
 MAX_SHAPES = 60  # shapes kept per slot
+HEIGHT_COST = 0.03  # per fret up the neck, when no position is given
+POSITION_COST = 0.4  # per fret away from the requested position
 
 
 @dataclass(frozen=True)
@@ -26,7 +28,7 @@ class TabSlot:
     frets: tuple[tuple[int, int], ...]
 
 
-def shapes_for(pitches: list[int], tuning: tuple[int, ...], capo: int, max_fret: int) -> list[Shape]:
+def shapes_for(pitches: list[int], tuning: tuple[int, ...], capo: int, max_fret: int, position: int | None = None) -> list[Shape]:
     options = []
     for pitch in pitches:
         places = [(s, pitch - open_ - capo) for s, open_ in enumerate(tuning)]
@@ -43,15 +45,25 @@ def shapes_for(pitches: list[int], tuning: tuple[int, ...], capo: int, max_fret:
             continue
         span = max(fretted) - min(fretted) if fretted else 0
         hand = float(min(fretted)) if fretted else None
-        height = sum(fretted) / len(fretted) if fretted else 0
-        shapes.append(Shape(tuple(combo), hand, 0.5 * span + 0.12 * height + 0.15 * len(fretted)))
+        cost = 0.5 * span + 0.15 * len(fretted)
+        if position is None:
+            cost += HEIGHT_COST * sum(fretted) / len(fretted) if fretted else 0
+        else:
+            # A hand at position p covers p to p + 3; score each fret by how far outside it lies.
+            # Open strings count as fret 0, so high positions avoid them.
+            cost += POSITION_COST * sum(max(position - f, f - position - 3, 0) for _, f in combo) / len(combo)
+        shapes.append(Shape(tuple(combo), hand, cost))
     return sorted(shapes, key=lambda s: s.cost)[:MAX_SHAPES]
 
 
 def assign(
-    slots: list[Slot], tuning: tuple[int, ...] = STANDARD, capo: int = 0, max_fret: int = 20
+    slots: list[Slot], tuning: tuple[int, ...] = STANDARD, capo: int = 0, max_fret: int = 20,
+    position: int | None = None,
 ) -> tuple[list[TabSlot], int]:
-    """Returns the tab and how many notes were dropped because no hand could reach them."""
+    """Returns the tab and how many notes were dropped because no hand could reach them.
+
+    position is the fret, counted from the capo, where the index finger mostly sits.
+    """
     dropped = 0
     layers = []
     for slot in slots:
@@ -59,7 +71,7 @@ def assign(
         shapes: list[Shape] = []
         while notes:
             if len(notes) <= len(tuning):
-                shapes = shapes_for([n.pitch for n in notes], tuning, capo, max_fret)
+                shapes = shapes_for([n.pitch for n in notes], tuning, capo, max_fret, position)
                 if shapes:
                     break
             notes.remove(min(notes, key=lambda n: n.strength))

@@ -34,10 +34,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--end", type=seconds, help="end time")
     p.add_argument("--tuning", choices=TUNINGS, default="standard")
     p.add_argument("--capo", type=int, choices=range(0, 13), default=0, metavar="0-12")
+    p.add_argument("--position", type=int, choices=range(1, 16), metavar="1-15",
+                   help="fret where the index finger mostly sits, counted from the capo")
     p.add_argument("--bpm", type=float, help="fixed tempo, first note on beat 1 (default: detect beats)")
     p.add_argument("--beats-per-bar", type=int, choices=range(2, 8), default=4, metavar="2-7")
     p.add_argument("--grid", type=int, choices=(8, 16), default=16, help="shortest note value")
-    p.add_argument("--sensitivity", type=float, default=0.5, help="0.1 (fewer notes) to 0.9 (more notes)")
+    p.add_argument("--sensitivity", type=float, default=0.35, help="0.1 (fewer notes) to 0.9 (more notes)")
     return p
 
 
@@ -74,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
 
     bpm = rhythm.tempo_of(beats)
     slots = rhythm.quantize(notes, beats, steps)
-    tab, dropped = fingering.assign(slots, tuning, args.capo, MAX_FRET)
+    tab, dropped = fingering.assign(slots, tuning, args.capo, MAX_FRET, args.position)
     text = render.to_text(tab, tuning, args.capo, bpm, args.beats_per_bar, steps, args.input.stem)
 
     base.parent.mkdir(parents=True, exist_ok=True)

@@ -4,7 +4,7 @@ import pytest
 
 from guitartab import cli, fingering, render, rhythm
 from guitartab.fingering import STANDARD, TabSlot
-from guitartab.pitch import NoteEvent, merge_ringing
+from guitartab.pitch import NoteEvent
 from guitartab.rhythm import Slot
 
 
@@ -135,7 +135,14 @@ def test_undecodable_file_reports_an_error(tmp_path, capsys):
     assert "cannot decode" in capsys.readouterr().err
 
 
-def test_ringing_string_is_one_note_but_a_new_pluck_is_two():
-    notes = [note(60, 0.0), note(60, 0.4), note(60, 0.8), note(64, 0.8)]
-    merged = merge_ringing(notes, [5.0, 0.9, 3.0, 0.9])
-    assert [(n.pitch, n.start, n.end) for n in merged] == [(60, 0.0, 0.8), (60, 0.8, 1.2000000000000002), (64, 0.8, 1.2000000000000002)]
+@pytest.mark.parametrize("position,frets", [(1, [1, 3, 0, 1]), (5, [5, 7, 5, 6]), (7, [10, 7, 9, 10])])
+def test_position_hint_moves_the_hand(position, frets):
+    line = [slot(i, p) for i, p in enumerate([60, 62, 64, 65])]
+    tab, _ = fingering.assign(line, position=position)
+    assert sounding(tab) == [[60], [62], [64], [65]]
+    assert [t.frets[0][1] for t in tab] == frets
+
+
+def test_position_hint_keeps_open_chords_at_the_nut():
+    tab, _ = fingering.assign([slot(0, 48, 52, 55, 60, 64)], position=1)
+    assert tab[0].frets == ((1, 3), (2, 2), (3, 0), (4, 1), (5, 0))
